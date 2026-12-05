@@ -1350,139 +1350,183 @@
     </script>
     <script>
 <script>
+<script>
 (function () {
   "use strict";
 
-  const DZ_RATES_KEY = "L2M_DZ_RATES_AFTER_PIN_V1";
-  let dzRates = {};
-  try { dzRates = JSON.parse(localStorage.getItem(DZ_RATES_KEY) || "{}"); } catch (_) {}
+  const STORAGE_KEY = "L2M_WC_SHIPPING_FINAL_V1";
+  let savedRates = {};
+  try { savedRates = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch (_) {}
 
-  function getPageWilayas() {
-    const sel = document.querySelector("#wilayaSelect, select[name*='wilaya'], select");
-    if (sel && sel.options && sel.options.length > 0) {
+  const WILAYAS_58 = [
+    ["01","أدرار"],["02","الشلف"],["03","الأغواط"],["04","أم البواقي"],["05","باتنة"],["06","بجاية"],
+    ["07","بسكرة"],["08","بشار"],["09","البليدة"],["10","البويرة"],["11","تمنراست"],["12","تبسة"],
+    ["13","تلمسان"],["14","تيارت"],["15","تيزي وزو"],["16","الجزائر العاصمة"],["17","الجلفة"],["18","جيجل"],
+    ["19","سطيف"],["20","سعيدة"],["21","سكيكدة"],["22","سيدي بلعباس"],["23","عنابة"],["24","قالمة"],
+    ["25","قسنطينة"],["26","المدية"],["27","مستغانم"],["28","المسيلة"],["29","معسكر"],["30","ورقلة"],
+    ["31","وهران"],["32","البيض"],["33","إليزي"],["34","برج بوعريريج"],["35","بومرداس"],["36","الطارف"],
+    ["37","تندوف"],["38","تيسمسيلت"],["39","الوادي"],["40","خنشلة"],["41","سوق أهراس"],["42","تيبازة"],
+    ["43","ميلة"],["44","عين الدفلى"],["45","النعامة"],["46","عين تموشنت"],["47","غرداية"],["48","غليزان"],
+    ["49","تيميمون"],["50","برج باجي مختار"],["51","أولاد جلال"],["52","بني عباس"],["53","عين صالح"],["54","عين قزام"],
+    ["55","تقرت"],["56","جانت"],["57","المغير"],["58","المنيعة"]
+  ];
+
+  const SETIF_COMMUNES = [
+    "سطيف","العلمة","عين ولمان","بوقاعة","عين أزال","عين الكبيرة","بني عزيز","صالح باي",
+    "حمام السخنة","قجال","عين أرنات","مزلوق","أولاد صابر","عموشة","بني ورتيلان","جميلة",
+    "ماوكلان","بوعنداس","حمام قرقور","بئر العرش","بازر سكرة","قصر الأبطال","الرصفة","أولاد تبان"
+  ];
+
+  function getWilayasFromDOM() {
+    const sel = document.querySelector("#wilayaSelect, select[name*='wilaya'], select[id*='wilaya']");
+    if (sel && sel.options && sel.options.length > 5) {
       return Array.from(sel.options).map(o => ({
-        code: String(o.value || "").trim(),
+        code: String(o.value || "").padStart(2, "0").slice(-2),
         label: String(o.textContent || o.value || "").trim()
       })).filter(x => x.code);
     }
-    return [{ code: "19", label: "19 - سطيف" }];
+    return WILAYAS_58.map(([code, name]) => ({ code, label: `${code} - ${name}` }));
   }
 
-  function getPageCommunes(wCode) {
+  function getCommunesFromDOM(wCode) {
     const dl = document.querySelector("datalist");
     if (dl && dl.options && dl.options.length > 0) {
       return Array.from(dl.options).map(o => String(o.value || "").trim()).filter(Boolean);
     }
-    if (String(wCode) === "19") {
-      return ["سطيف", "العلمة", "عين ولمان", "بوقاعة", "عين أزال", "عين الكبيرة", "بني عزيز", "صالح باي"];
+    const cSel = document.querySelector("#communeSelect, select[name*='commune'], select[id*='commune']");
+    if (cSel && cSel.options && cSel.options.length > 0) {
+      return Array.from(cSel.options).map(o => String(o.value || "").trim()).filter(Boolean);
     }
+    if (String(wCode) === "19") return SETIF_COMMUNES;
     return [];
   }
 
-  function getDzFee(wCode, commune, mode) {
-    const c = String(wCode || "").trim();
+  function getConfiguredRate(wCode, commune, mode) {
+    const code = String(wCode || "").padStart(2, "0").slice(-2);
     const cm = String(commune || "").trim();
-    if (c === "19" && (cm === "سطيف" || cm.toLowerCase() === "setif" || cm.toLowerCase() === "sétif")) {
+
+    if (code === "19" && (cm === "سطيف" || cm.toLowerCase() === "setif" || cm.toLowerCase() === "sétif")) {
       return 0;
     }
-    const exact = dzRates[c + "::" + cm];
-    if (exact) return mode === "desk" ? Number(exact.desk) : Number(exact.home);
-    const byWilaya = dzRates[c + "::*"];
+
+    const byExact = savedRates[code + "::" + cm];
+    if (byExact) return mode === "desk" ? Number(byExact.desk) : Number(byExact.home);
+
+    const byWilaya = savedRates[code + "::*"];
     if (byWilaya) return mode === "desk" ? Number(byWilaya.desk) : Number(byWilaya.home);
+
     return null;
   }
 
-  function applyShippingToForm() {
-    const wSel = document.querySelector("#wilayaSelect, select[name*='wilaya'], select");
+  function formatPrice(val) {
+    return Number(val || 0).toLocaleString("en-US") + " دج";
+  }
+
+  function updateCheckoutShippingDisplay() {
+    const wSel = document.querySelector("#wilayaSelect, select[name*='wilaya'], select[id*='wilaya']");
     if (!wSel) return;
-    const wCode = String(wSel.value || "").trim();
-    const cInp = document.querySelector("#communeInput, input[name*='commune'], select[name*='commune']");
-    const commune = cInp ? String(cInp.value || "").trim() : "";
-    const isDesk = Boolean(document.querySelector("#delivDeskBtn.active, [data-deliv='desk'].active"));
-    const fee = getDzFee(wCode, commune, isDesk ? "desk" : "home");
 
-    if (fee !== null && !Number.isNaN(fee)) {
-      const shipEl = document.querySelector("#summaryShipping, #sumShipping");
-      if (shipEl) shipEl.textContent = fee === 0 ? "مجاني (0 دج)" : (fee.toLocaleString("en-US") + " دج");
-      const totEl = document.querySelector("#summaryTotal, #sumTotal");
-      const qtyEl = document.querySelector("#orderQty, input[type='number']");
-      const qty = qtyEl ? Math.max(1, parseInt(qtyEl.value || "1", 10)) : 1;
-      const unitPrice = Number((window.SITE_CONFIG && window.SITE_CONFIG.price) || 6500);
-      if (totEl) totEl.textContent = (unitPrice * qty + fee).toLocaleString("en-US") + " دج";
-    }
-  }
+    const code = String(wSel.value || "").padStart(2, "0").slice(-2);
+    const cEl = document.querySelector("#communeInput, #communeSelect, input[name*='commune'], select[name*='commune']");
+    const commune = cEl ? String(cEl.value || "").trim() : "";
 
-  function isPinPromptBox(el) {
-    const txt = (el.textContent || "").trim();
-    const hasPasswordInput = Boolean(el.querySelector("input[type='password']"));
-    return hasPasswordInput || /أدخل الرمز السري|الرمز الافتراضي|كلمة السر/i.test(txt);
-  }
-
-  function syncPanelsWithAuthState() {
-    const allBoxes = Array.from(document.querySelectorAll("div")).filter(d =>
-      !d.classList.contains("hidden") &&
-      d.offsetParent !== null &&
-      /إعدادات|لوحة التحكم|Google Sheets|ZR Express/i.test(d.textContent || "") &&
-      d.querySelector("input")
+    const isDesk = Boolean(
+      document.querySelector("#delivDeskBtn.active, [data-deliv='desk'].active, [data-delivery='desk'].active, button[aria-pressed='true'][id*='desk' i]")
     );
+    const mode = isDesk ? "desk" : "home";
+    const rate = getConfiguredRate(code, commune, mode);
+    if (rate === null || Number.isNaN(rate)) return;
 
-    allBoxes.forEach(box => {
-      const rateBox = box.querySelector("#l2mPostAuthShippingBox");
-      if (isPinPromptBox(box)) {
-        if (rateBox) rateBox.remove();
-        return;
+    const qtyEl = document.querySelector("#orderQty, input[name*='qty'], input[type='number']");
+    const qty = qtyEl ? Math.max(1, parseInt(qtyEl.value || "1", 10)) : 1;
+
+    let unitPrice = 6500;
+    if (window.SITE_CONFIG && Number(window.SITE_CONFIG.price) > 0) {
+      unitPrice = Number(window.SITE_CONFIG.price);
+    } else {
+      const pEl = document.querySelector("#heroPriceDisplay, #productPrice, [id*='unitPrice']");
+      if (pEl) {
+        const digits = (pEl.textContent || "").replace(/[^\d]/g, "");
+        if (digits) unitPrice = Number(digits);
       }
-      if (!rateBox) {
-        injectShippingInsideDashboard(box);
+    }
+
+    const shipTargets = document.querySelectorAll("#summaryShipping, #sumShipping, [id*='shipping' i]");
+    shipTargets.forEach(el => {
+      if (el.tagName !== "INPUT" && el.tagName !== "SELECT") {
+        el.textContent = rate === 0 ? "مجاني (0 دج)" : formatPrice(rate);
+      }
+    });
+
+    const totalTargets = document.querySelectorAll("#summaryTotal, #sumTotal, [id*='total' i]");
+    totalTargets.forEach(el => {
+      if (el.tagName !== "INPUT" && el.tagName !== "SELECT") {
+        el.textContent = formatPrice(unitPrice * qty + rate);
       }
     });
   }
 
-  function injectShippingInsideDashboard(dashboardEl) {
-    const wilayas = getPageWilayas();
+  function findActiveAdminContainer() {
+    const candidates = Array.from(document.querySelectorAll("div, section, aside")).filter(el => {
+      if (el.classList.contains("hidden") || el.offsetParent === null) return false;
+      const txt = el.textContent || "";
+      const hasAdminKeyword = /لوحة تحكم|إعدادات L2M|أسعار التوصيل|Google Sheets|ZR Express/i.test(txt);
+      const hasInputs = el.querySelectorAll("input, select").length >= 1;
+      return hasAdminKeyword && hasInputs;
+    });
+
+    candidates.sort((a, b) => a.innerHTML.length - b.innerHTML.length);
+    return candidates[0] || null;
+  }
+
+  function mountAdminShippingUI() {
+    const host = findActiveAdminContainer();
+    if (!host || document.getElementById("l2mFinalShippingControl")) return;
+
+    const wilayas = getWilayasFromDOM();
     const box = document.createElement("div");
-    box.id = "l2mPostAuthShippingBox";
-    box.style.cssText = "margin-top:14px;padding:14px;border-radius:12px;background:#0b0e16;border:1px solid rgba(255,255,255,0.22);color:#fff;text-align:right;font-size:13px;";
+    box.id = "l2mFinalShippingControl";
+    box.style.cssText = "margin-top:14px;padding:14px;border-radius:12px;background:#090b10;border:1px solid rgba(16,185,129,0.45);color:#f9fafb;text-align:right;font-size:13px;";
     box.innerHTML = `
-      <div style="font-weight:900;margin-bottom:10px;color:#10b981;">التحكم في سعر التوصيل (الولاية والبلدية)</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px;">
+      <div style="font-weight:900;margin-bottom:10px;color:#10b981;">تحديد سعر التوصيل لكل ولاية وبلدية</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:10px;">
         <div>
           <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">الولاية</label>
-          <select id="postAuthWilaya" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;">
+          <select id="l2mFinalWilaya" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;">
             ${wilayas.map(w => `<option value="${w.code}">${w.label}</option>`).join("")}
           </select>
         </div>
         <div>
-          <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">البلدية</label>
-          <input id="postAuthCommune" list="postAuthCommunesDl" type="text" placeholder="اختر أو اكتب البلدية" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
-          <datalist id="postAuthCommunesDl"></datalist>
+          <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">البلدية (أو الكل)</label>
+          <input id="l2mFinalCommune" list="l2mFinalCommunesDl" type="text" placeholder="مثال: العلمة أو *" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
+          <datalist id="l2mFinalCommunesDl"></datalist>
         </div>
         <div>
           <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">سعر المنزل (دج)</label>
-          <input id="postAuthHome" type="number" min="0" step="50" value="750" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
+          <input id="l2mFinalHome" type="number" min="0" step="50" value="600" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
         </div>
         <div>
-          <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">سعر Stop Desk (دج)</label>
-          <input id="postAuthDesk" type="number" min="0" step="50" value="450" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
+          <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">سعر مكتب ZR (دج)</label>
+          <input id="l2mFinalDesk" type="number" min="0" step="50" value="400" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
         </div>
       </div>
-      <button id="postAuthSaveBtn" type="button" style="padding:8px 16px;border-radius:8px;background:#ffffff;color:#090a0f;font-weight:900;border:none;cursor:pointer;">حفظ سعر التوصيل</button>
+      <button id="l2mFinalSaveRate" type="button" style="padding:8px 16px;border-radius:8px;background:#10b981;color:#052e16;font-weight:900;border:none;cursor:pointer;">حفظ سعر الولاية والبلدية</button>
     `;
 
-    dashboardEl.appendChild(box);
+    host.appendChild(box);
 
-    const wSel = box.querySelector("#postAuthWilaya");
-    const cInp = box.querySelector("#postAuthCommune");
-    const hInp = box.querySelector("#postAuthHome");
-    const dInp = box.querySelector("#postAuthDesk");
-    const dl = box.querySelector("#postAuthCommunesDl");
+    const wSel = box.querySelector("#l2mFinalWilaya");
+    const cInp = box.querySelector("#l2mFinalCommune");
+    const hInp = box.querySelector("#l2mFinalHome");
+    const dInp = box.querySelector("#l2mFinalDesk");
+    const dl = box.querySelector("#l2mFinalCommunesDl");
 
-    function syncInputs() {
+    function syncFormValues() {
       const code = wSel.value;
-      const communes = getPageCommunes(code);
+      const communes = getCommunesFromDOM(code);
       dl.innerHTML = communes.map(c => `<option value="${c}"></option>`).join("");
       const cm = cInp.value.trim();
-      const rec = dzRates[code + "::" + (cm || "*")] || dzRates[code + "::*"];
+      const rec = savedRates[code + "::" + (cm || "*")] || savedRates[code + "::*"];
       if (rec) {
         hInp.value = rec.home;
         dInp.value = rec.desk;
@@ -1492,39 +1536,50 @@
       }
     }
 
-    wSel.addEventListener("change", () => { cInp.value = ""; syncInputs(); });
-    cInp.addEventListener("input", syncInputs);
-    syncInputs();
+    wSel.addEventListener("change", () => { cInp.value = ""; syncFormValues(); });
+    cInp.addEventListener("input", syncFormValues);
+    syncFormValues();
 
-    box.querySelector("#postAuthSaveBtn").addEventListener("click", () => {
+    box.querySelector("#l2mFinalSaveRate").addEventListener("click", () => {
       const code = wSel.value;
       const cm = cInp.value.trim();
       const isSetifBaladiya = code === "19" && (cm === "سطيف" || cm.toLowerCase() === "setif" || cm.toLowerCase() === "sétif");
       const key = code + "::" + (cm || "*");
-      dzRates[key] = {
+      savedRates[key] = {
         home: isSetifBaladiya ? 0 : Number(hInp.value || 0),
         desk: isSetifBaladiya ? 0 : Number(dInp.value || 0)
       };
-      try { localStorage.setItem(DZ_RATES_KEY, JSON.stringify(dzRates)); } catch (_) {}
-      applyShippingToForm();
-      alert("تم حفظ سعر التوصيل للولاية والبلدية المحددة.");
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(savedRates)); } catch (_) {}
+      updateCheckoutShippingDisplay();
+      alert("تم حفظ سعر التوصيل للولاية والبلدية بنجاح.");
     });
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
-    applyShippingToForm();
-    document.addEventListener("change", applyShippingToForm);
-    document.addEventListener("input", applyShippingToForm);
+  function boot() {
+    updateCheckoutShippingDisplay();
+    mountAdminShippingUI();
+    document.addEventListener("change", updateCheckoutShippingDisplay);
+    document.addEventListener("input", updateCheckoutShippingDisplay);
     document.addEventListener("click", ev => {
       if (ev.target && ev.target.closest && ev.target.closest("button")) {
         setTimeout(() => {
-          applyShippingToForm();
-          syncPanelsWithAuthState();
+          updateCheckoutShippingDisplay();
+          mountAdminShippingUI();
         }, 60);
       }
     });
-    new MutationObserver(syncPanelsWithAuthState).observe(document.body, { childList: true, subtree: true, attributes: true });
-  });
+    new MutationObserver(mountAdminShippingUI).observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", boot);
+  } else {
+    boot();
+  }
 })();
 </script>
 </script>
