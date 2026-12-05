@@ -1348,5 +1348,169 @@
             check();
         }
     </script>
+    <script>
+(function () {
+  "use strict";
+
+  const ADMIN_SHIP_KEY = "L2M_ADMIN_WILAYA_RATES_V1";
+  let ratesMap = {};
+  try { ratesMap = JSON.parse(localStorage.getItem(ADMIN_SHIP_KEY) || "{}"); } catch (_) {}
+
+  function getWilayaOptionsFromPage() {
+    const sel = document.querySelector("#wilayaSelect, select[name*='wilaya'], select");
+    if (!sel || !sel.options || sel.options.length === 0) {
+      return [{ code: "19", label: "19 - سطيف" }];
+    }
+    return Array.from(sel.options).map(o => ({
+      code: String(o.value || "").trim(),
+      label: String(o.textContent || o.value || "").trim()
+    })).filter(x => x.code);
+  }
+
+  function getCommunesFromPage(wilayaCode) {
+    const dl = document.querySelector("datalist");
+    if (dl && dl.options && dl.options.length > 0) {
+      return Array.from(dl.options).map(o => String(o.value || "").trim()).filter(Boolean);
+    }
+    if (String(wilayaCode) === "19") {
+      return ["سطيف", "العلمة", "عين ولمان", "بوقاعة", "عين أزال", "عين الكبيرة", "بني عزيز", "صالح باي"];
+    }
+    return [];
+  }
+
+  function resolveRate(wCode, commune, mode) {
+    const c = String(wCode || "").trim();
+    const cm = String(commune || "").trim();
+    if (c === "19" && (cm === "سطيف" || cm.toLowerCase() === "setif" || cm.toLowerCase() === "sétif")) {
+      return 0;
+    }
+    const exact = ratesMap[c + "::" + cm];
+    if (exact) return mode === "desk" ? Number(exact.desk) : Number(exact.home);
+    const byWilaya = ratesMap[c + "::*"];
+    if (byWilaya) return mode === "desk" ? Number(byWilaya.desk) : Number(byWilaya.home);
+    return null;
+  }
+
+  function applyRatesToCheckout() {
+    const wSel = document.querySelector("#wilayaSelect, select[name*='wilaya'], select");
+    if (!wSel) return;
+    const wCode = String(wSel.value || "").trim();
+    const cInp = document.querySelector("#communeInput, input[name*='commune'], select[name*='commune']");
+    const commune = cInp ? String(cInp.value || "").trim() : "";
+
+    const homeFee = resolveRate(wCode, commune, "home");
+    const deskFee = resolveRate(wCode, commune, "desk");
+    const isDesk = Boolean(document.querySelector("#delivDeskBtn.active, [data-deliv='desk'].active"));
+    const activeFee = isDesk ? deskFee : homeFee;
+
+    if (activeFee !== null && !Number.isNaN(activeFee)) {
+      const shipEl = document.querySelector("#summaryShipping, #sumShipping");
+      if (shipEl) {
+        shipEl.textContent = activeFee === 0 ? "مجاني (0 دج)" : (activeFee.toLocaleString("en-US") + " دج");
+      }
+      const totEl = document.querySelector("#summaryTotal, #sumTotal");
+      const qtyEl = document.querySelector("#orderQty, input[type='number']");
+      const qty = qtyEl ? Math.max(1, parseInt(qtyEl.value || "1", 10)) : 1;
+      const unitPrice = Number((window.SITE_CONFIG && window.SITE_CONFIG.price) || 6500);
+      if (totEl) {
+        totEl.textContent = (unitPrice * qty + activeFee).toLocaleString("en-US") + " دج";
+      }
+    }
+  }
+
+  function injectIntoAdminPanelOnly() {
+    const panel = Array.from(document.querySelectorAll("div")).find(d =>
+      !d.classList.contains("hidden") &&
+      d.offsetParent !== null &&
+      /إعدادات|لوحة التحكم|Google Sheets|كلمة السر/i.test(d.textContent || "") &&
+      d.querySelector("input")
+    );
+    if (!panel || document.getElementById("l2mAdminShippingOnlyBox")) return;
+
+    const wList = getWilayaOptionsFromPage();
+    const box = document.createElement("div");
+    box.id = "l2mAdminShippingOnlyBox";
+    box.style.cssText = "margin-top:14px;padding:14px;border-radius:12px;background:#0b0e16;border:1px solid rgba(255,255,255,0.2);color:#fff;text-align:right;font-size:13px;";
+    box.innerHTML = `
+      <div style="font-weight:900;margin-bottom:10px;color:#10b981;">التحكم في سعر التوصيل (الولاية والبلدية)</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px;">
+        <div>
+          <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">الولاية</label>
+          <select id="ctrlWilayaSel" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;">
+            ${wList.map(w => `<option value="${w.code}">${w.label}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">البلدية (أو اتركها عامة للولاية)</label>
+          <input id="ctrlCommuneInp" list="ctrlCommunesDl" type="text" placeholder="مثال: العلمة أو الكل" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
+          <datalist id="ctrlCommunesDl"></datalist>
+        </div>
+        <div>
+          <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">سعر المنزل (دج)</label>
+          <input id="ctrlHomeRate" type="number" min="0" step="50" value="750" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
+        </div>
+        <div>
+          <label style="display:block;font-size:11px;color:#9ca3af;margin-bottom:3px;">سعر Stop Desk (دج)</label>
+          <input id="ctrlDeskRate" type="number" min="0" step="50" value="450" style="width:100%;padding:8px;border-radius:8px;background:#141824;color:#fff;border:1px solid #374151;" />
+        </div>
+      </div>
+      <button id="ctrlSaveRateBtn" type="button" style="padding:8px 16px;border-radius:8px;background:#ffffff;color:#090a0f;font-weight:900;border:none;cursor:pointer;">حفظ سعر التوصيل</button>
+    `;
+
+    panel.appendChild(box);
+
+    const wSel = box.querySelector("#ctrlWilayaSel");
+    const cInp = box.querySelector("#ctrlCommuneInp");
+    const hInp = box.querySelector("#ctrlHomeRate");
+    const dInp = box.querySelector("#ctrlDeskRate");
+    const dl = box.querySelector("#ctrlCommunesDl");
+
+    function syncFields() {
+      const code = wSel.value;
+      const communes = getCommunesFromPage(code);
+      dl.innerHTML = communes.map(c => `<option value="${c}"></option>`).join("");
+      const cm = cInp.value.trim();
+      const rec = ratesMap[code + "::" + (cm || "*")] || ratesMap[code + "::*"];
+      if (rec) {
+        hInp.value = rec.home;
+        dInp.value = rec.desk;
+      } else if (code === "19" && cm === "سطيف") {
+        hInp.value = 0;
+        dInp.value = 0;
+      }
+    }
+
+    wSel.addEventListener("change", () => { cInp.value = ""; syncFields(); });
+    cInp.addEventListener("input", syncFields);
+    syncFields();
+
+    box.querySelector("#ctrlSaveRateBtn").addEventListener("click", () => {
+      const code = wSel.value;
+      const cm = cInp.value.trim();
+      const isSetifBaladiya = code === "19" && (cm === "سطيف" || cm.toLowerCase() === "setif" || cm.toLowerCase() === "sétif");
+      const key = code + "::" + (cm || "*");
+      ratesMap[key] = {
+        home: isSetifBaladiya ? 0 : Number(hInp.value || 0),
+        desk: isSetifBaladiya ? 0 : Number(dInp.value || 0)
+      };
+      try { localStorage.setItem(ADMIN_SHIP_KEY, JSON.stringify(ratesMap)); } catch (_) {}
+      applyRatesToCheckout();
+      alert("تم حفظ سعر التوصيل للولاية والبلدية المختارة.");
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    applyRatesToCheckout();
+    document.addEventListener("change", applyRatesToCheckout);
+    document.addEventListener("input", applyRatesToCheckout);
+    document.addEventListener("click", ev => {
+      if (ev.target && ev.target.closest && ev.target.closest("button")) {
+        setTimeout(applyRatesToCheckout, 40);
+      }
+    });
+    new MutationObserver(injectIntoAdminPanelOnly).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
+})();
+</script>
 </body>
 </html>
