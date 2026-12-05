@@ -1572,5 +1572,186 @@
   }
 })();
 </script>
+    <script>
+(function () {
+  "use strict";
+
+  const WILAYA_SHIPPING_KEY = "L2M_WILAYA_SHIPPING_RATES_V2";
+
+  const WILAYAS_58 = [
+    ["01","أدرار",1400,900],["02","الشلف",800,450],["03","الأغواط",950,600],["04","أم البواقي",650,400],
+    ["05","باتنة",600,350],["06","بجاية",600,350],["07","بسكرة",850,500],["08","بشار",1200,750],
+    ["09","البليدة",750,450],["10","البويرة",650,400],["11","تمنراست",1600,1000],["12","تبسة",800,450],
+    ["13","تلمسان",850,500],["14","تيارت",850,500],["15","تيزي وزو",700,400],["16","الجزائر العاصمة",700,400],
+    ["17","الجلفة",900,550],["18","جيجل",600,350],["19","سطيف",500,300],["20","سعيدة",850,500],
+    ["21","سكيكدة",700,400],["22","سيدي بلعباس",850,500],["23","عنابة",750,400],["24","قالمة",750,400],
+    ["25","قسنطينة",600,350],["26","المدية",800,450],["27","مستغانم",850,500],["28","المسيلة",600,350],
+    ["29","معسكر",850,500],["30","ورقلة",1050,650],["31","وهران",750,450],["32","البيض",1050,650],
+    ["33","إليزي",1600,1000],["34","برج بوعريريج",500,300],["35","بومرداس",700,400],["36","الطارف",800,450],
+    ["37","تندوف",1600,1000],["38","تيسمسيلت",850,500],["39","الوادي",1000,600],["40","خنشلة",700,400],
+    ["41","سوق أهراس",800,450],["42","تيبازة",750,450],["43","ميلة",500,300],["44","عين الدفلى",800,450],
+    ["45","النعامة",1100,700],["46","عين تموشنت",850,500],["47","غرداية",1000,600],["48","غليزان",850,500],
+    ["49","تيميمون",1400,900],["50","برج باجي مختار",1600,1000],["51","أولاد جلال",900,550],["52","بني عباس",1300,800],
+    ["53","عين صالح",1400,900],["54","عين قزام",1600,1000],["55","تقرت",1000,600],["56","جانت",1600,1000],
+    ["57","المغير",950,600],["58","المنيعة",1100,700]
+  ];
+
+  function loadRates() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(WILAYA_SHIPPING_KEY) || "{}"); } catch (_) {}
+    const table = {};
+    WILAYAS_58.forEach(([code, name, home, desk]) => {
+      table[code] = {
+        code,
+        name,
+        home: saved[code] && typeof saved[code].home !== "undefined" ? Number(saved[code].home) : home,
+        desk: saved[code] && typeof saved[code].desk !== "undefined" ? Number(saved[code].desk) : desk
+      };
+    });
+    return table;
+  }
+
+  let ratesTable = loadRates();
+
+  function formatDZD(num) {
+    return Number(num || 0).toLocaleString("en-US") + " دج";
+  }
+
+  function computeShippingFee() {
+    const wSel = document.querySelector("#wilayaSelect, select[name*='wilaya'], select[id*='wilaya']");
+    if (!wSel) return null;
+    const code = String(wSel.value || "19").padStart(2, "0").slice(-2);
+    const entry = ratesTable[code] || ratesTable["19"];
+
+    const cEl = document.querySelector("#communeInput, #communeSelect, input[name*='commune'], select[name*='commune']");
+    const commune = cEl ? String(cEl.value || "").trim() : "";
+
+    const isSetifBaladiya =
+      code === "19" && (commune === "سطيف" || commune.toLowerCase() === "setif" || commune.toLowerCase() === "sétif");
+    if (isSetifBaladiya) return 0;
+
+    const isDesk = Boolean(
+      document.querySelector("#delivDeskBtn.active, [data-deliv='desk'].active, button[id*='desk' i].active")
+    );
+    return isDesk ? Number(entry.desk) : Number(entry.home);
+  }
+
+  function syncOrderSummary() {
+    const fee = computeShippingFee();
+    if (fee === null || Number.isNaN(fee)) return;
+
+    const qtyEl = document.querySelector("#orderQty, input[name*='qty'], input[type='number']");
+    const qty = qtyEl ? Math.max(1, parseInt(qtyEl.value || "1", 10)) : 1;
+
+    let unitPrice = 6500;
+    if (window.SITE_CONFIG && Number(window.SITE_CONFIG.price) > 0) {
+      unitPrice = Number(window.SITE_CONFIG.price);
+    } else {
+      const pEl = document.querySelector("#heroPriceDisplay, #productPrice, [id*='unitPrice']");
+      if (pEl) {
+        const digits = (pEl.textContent || "").replace(/[^\d]/g, "");
+        if (digits) unitPrice = Number(digits);
+      }
+    }
+
+    document.querySelectorAll("#summaryShipping, #sumShipping, [id*='shipping' i]").forEach(el => {
+      if (el.tagName !== "INPUT" && el.tagName !== "SELECT") {
+        el.textContent = fee === 0 ? "مجاني (0 دج)" : formatDZD(fee);
+      }
+    });
+
+    document.querySelectorAll("#summaryTotal, #sumTotal, [id*='total' i]").forEach(el => {
+      if (el.tagName !== "INPUT" && el.tagName !== "SELECT") {
+        el.textContent = formatDZD(unitPrice * qty + fee);
+      }
+    });
+  }
+
+  function renderWilayaRatesControl() {
+    const panel = document.getElementById("panel-shipping");
+    if (!panel || document.getElementById("l2mWilayaRatesBox")) return;
+
+    const box = document.createElement("div");
+    box.id = "l2mWilayaRatesBox";
+    box.className = "p-4 rounded-xl bg-white/5 border border-white/10 space-y-3";
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <h5 class="font-bold text-white text-xs">سعر التوصيل لكل ولاية</h5>
+        <span style="font-size:11px;color:#34d399;">بلدية سطيف = 0 دج تلقائياً</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">اختر الولاية</label>
+          <select id="wsWilayaSel" class="premium-input w-full px-3 py-2 rounded-lg text-xs" style="background:#11131a;color:#fff;border:1px solid rgba(255,255,255,0.15);">
+            ${WILAYAS_58.map(([code, name]) => `<option value="${code}">${code} - ${name}</option>`).join("")}
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">للمنزل (دج)</label>
+          <input id="wsHomeInp" type="number" min="0" step="50" class="premium-input w-full px-3 py-2 rounded-lg text-xs" style="background:#11131a;color:#fff;border:1px solid rgba(255,255,255,0.15);" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-400 mb-1">مكتب ZR (دج)</label>
+          <input id="wsDeskInp" type="number" min="0" step="50" class="premium-input w-full px-3 py-2 rounded-lg text-xs" style="background:#11131a;color:#fff;border:1px solid rgba(255,255,255,0.15);" />
+        </div>
+      </div>
+      <button id="wsSaveBtn" type="button" class="px-4 py-2 rounded-lg bg-emerald-500 text-zinc-950 font-bold text-xs cursor-pointer">حفظ سعر الولاية</button>
+    `;
+
+    panel.appendChild(box);
+
+    const sel = box.querySelector("#wsWilayaSel");
+    const homeInp = box.querySelector("#wsHomeInp");
+    const deskInp = box.querySelector("#wsDeskInp");
+
+    function fillWilayaInputs() {
+      const item = ratesTable[sel.value] || { home: 600, desk: 400 };
+      homeInp.value = item.home;
+      deskInp.value = item.desk;
+    }
+
+    sel.addEventListener("change", fillWilayaInputs);
+    fillWilayaInputs();
+
+    box.querySelector("#wsSaveBtn").addEventListener("click", () => {
+      const code = sel.value;
+      ratesTable[code] = {
+        code,
+        name: (ratesTable[code] && ratesTable[code].name) || code,
+        home: Math.max(0, Number(homeInp.value || 0)),
+        desk: Math.max(0, Number(deskInp.value || 0))
+      };
+      try { localStorage.setItem(WILAYA_SHIPPING_KEY, JSON.stringify(ratesTable)); } catch (_) {}
+      syncOrderSummary();
+      alert("تم حفظ سعر التوصيل للولاية المختارة.");
+    });
+  }
+
+  function initModule() {
+    renderWilayaRatesControl();
+    syncOrderSummary();
+    document.addEventListener("change", syncOrderSummary);
+    document.addEventListener("input", syncOrderSummary);
+    document.addEventListener("click", ev => {
+      if (ev.target && ev.target.closest && ev.target.closest("button")) {
+        setTimeout(() => {
+          renderWilayaRatesControl();
+          syncOrderSummary();
+        }, 50);
+      }
+    });
+    new MutationObserver(() => {
+      renderWilayaRatesControl();
+      syncOrderSummary();
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initModule);
+  } else {
+    initModule();
+  }
+})();
+</script>
 </body>
 </html>
